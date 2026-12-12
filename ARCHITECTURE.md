@@ -19,14 +19,13 @@ The core goal of OSINT-Forensics is to provide a fully automated, **court-ready,
 The framework is fully containerized using **Docker** and `docker-compose`. This guarantees a sterile, reproducible forensic environment regardless of the host operating system. The `RUN_OSINT_DOCKER.bat` launcher provides an interactive Terminal UI to seamlessly pass arguments into the container.
 
 ### **Core Libraries & Usage Reasons**
-- **`selenium`**: Used for headless browser automation. It allows the application to dynamically render modern, JavaScript-heavy social media platforms and bypass basic bot-protections to scrape metadata and capture full-page forensic screenshots.
+- **`selenium`**: Used for headless browser automation. It allows the application to dynamically render modern, JavaScript-heavy social media platforms and bypass basic bot-protections to scrape available text metadata. (Note: Forensic screenshot capture is currently a dormant/planned feature).
 - **`beautifulsoup4`**: Used for HTML parsing. It rapidly digests the DOM trees retrieved by Selenium or Requests to run heuristic algorithms that extract Bios, Usernames, and Profile Picture URLs.
 - **`networkx` & `matplotlib`**: Used for Social Network Analysis (SNA). `networkx` handles the heavy graph mathematics (Degree and Betweenness Centrality) to identify "influencer hubs", while `matplotlib` renders the mathematical graph into a high-res visual `.png` evidence map.
 - **`fpdf`**: Used to compile the raw text, arrays, and generated visual maps into a standardized, multi-page Forensic PDF Report.
 - **`requests`**: Used for lightweight, concurrent HTTP pinging across the 150+ platforms during the initial Live Web Dorking phase, ensuring maximum speed before invoking the heavy Selenium browser.
 - **`hashlib`**: A built-in Python library essential for computing MD5 hashes to maintain the cryptographic Chain of Custody for the final generated artifacts.
 - **`concurrent.futures`**: Used to implement a `ThreadPoolExecutor`, drastically reducing cross-platform discovery time from minutes to seconds via asynchronous tasking.
-- **`difflib`**: A built-in library utilized by `scraper.py` to forensically compare historical HTML source snapshots line-by-line, detecting if a suspect altered or deleted their profile content since the previous scan.
 - **`pandas`**: Used internally by the reporting engine to cleanly export heavy multidimensional graph logic and metadata into flattened raw `.csv` data dumps for external tool ingestion.
 
 ---
@@ -38,9 +37,9 @@ The framework is fully containerized using **Docker** and `docker-compose`. This
 | **`RUN_OSINT_DOCKER.bat`** | The interactive Windows terminal launcher. Prompts user for a target and initiates the Docker container. | Passes target parameters to the Docker engine, which executes `main.py`. |
 | **`main.py`** | The central orchestrator. Parses arguments, manages the execution pipeline, and styles the interactive UI outputs. | Initializes and commands `core/`, `analysis/`, and `reporting/` modules sequentially. |
 | **`core/platforms.py`** | A static dictionary/registry of 150+ targetable social platforms and their URL schemas. | Read by `cache_hunter.py` to dictate *where* the engine should search. |
-| **`core/cache_hunter.py`** | The Live Web Dorking & Archival engine. Concurrently queries all platforms for presence and checks archives. | Reads `platforms.py`. Passes "Found" URLs to `scraper.py` and raw data to `graph_engine.py`. |
-| **`core/archiving.py`** | Utility module containing functions for deep historical archive queries (Wayback Machine). | Called heavily by `cache_hunter.py` during Phase 2. |
-| **`core/scraper.py`** | The Selenium driver manager. Captures screenshots and scrapes deep profile metadata (Bio, Location). | Receives valid URLs from `main.py` (via `cache_hunter.py`). Outputs snapshots to `/evidence`. |
+| **`core/cache_hunter.py`** | The Live Web Dorking engine. Concurrently queries all platforms for presence and manages the Linear Dependency merge for archiving. | Reads `platforms.py`. Passes "Found" URLs to `scraper.py` and raw data to `graph_engine.py`. |
+| **`core/archiving.py`** | Utility module containing functions for deep historical archive queries (Wayback Machine). *(Note: Advanced API hunting is currently dormant logic; the application utilizes direct URL merging instead).* | Historically called by `cache_hunter.py`. |
+| **`core/scraper.py`** | The Selenium driver manager. Scrapes basic profile metadata (Bio, Location). | Receives valid URLs from `main.py`. |
 | **`analysis/graph_engine.py`** | The mathematical core. Constructs nodes and edges based on discovered identities and calculates central hubs. | Receives scraped data from `main.py`. Outputs computed centrality arrays to `visualizer.py`. |
 | **`reporting/visualizer.py`** | Renders the network graph into a visual Network Map. | Receives `graph_engine.py` data. Outputs a `.png` to be consumed by `exporter.py`. |
 | **`reporting/exporter.py`** | Compiles all data, metadata, and maps into the final PDF. Computes digital hashes for the Chain of Custody. | Receives all aggregated data from `main.py`. Outputs the final `.pdf` and `.md5` files to `/evidence`. |
@@ -53,28 +52,27 @@ The following sequence details the exact chronological order of execution once t
 
 1. **Launcher Initialization**: The user opens `RUN_OSINT_DOCKER.bat`, inputs the target (e.g., `JohnDoe`), and the script spins up the isolated Docker container, passing the target into `main.py`.
 2. **Interpreter Start**: `main.py` boots up, printing the stylized `OSINT FORENSICS - DOCKER LAUNCHER` interface. It parses the target and initiates the core classes (`SocialScraper`, `CacheHunter`, `GraphEngine`, `Exporter`, `Visualizer`).
-3. **Phase 1: Target Metadata Extraction**: 
+3. **Step 1: Target Metadata Extraction (Dorking)**: 
    - `main.py` asks `cache_hunter.py` to begin Live Web Dorking.
    - `cache_hunter.py` spawns 20 concurrent threads to rapidly ping all 150+ sites defined in `platforms.py`.
    - The interactive Terminal displays the Custom Deep Search Progress Bar.
-   - For every successful hit, `main.py` commands `scraper.py` to boot Selenium, visit the live URL, extract deep profile metadata (Bios, Links), and save a forensic screenshot to the `evidence/` folder.
-4. **Phase 2: Archival Ghost Recovery**:
-   - `cache_hunter.py` loops back over the targets. For any missing or dead links, it interrogates `archiving.py` to hunt for historical snapshots on the Wayback Machine.
-   - Ghost profiles are recovered and added to the intelligence pool.
-5. **Neural Identity Linking**:
+   - For successful hits, `main.py` commands `scraper.py` to boot Selenium, visit the live URL, and extract available text profile metadata (Bios, Links).
+4. **Step 2: Save URL List**:
+   - The application compiles the complete list of discovered URLs representing the target's digital footprint.
+5. **Step 3: Direct Merge with Wayback_List (Linear Dependency)**:
+   - Instead of conditional API hunting, the application strictly executes a **Linear Dependency** merge. 
+   - `cache_hunter.py` takes the full saved URL list and performs a direct 1-to-1 merge of every single site with the Wayback_List format (`https://web.archive.org/web/*/{URL}`). This instantly generates a **Forensic Calendar Link** for every discovered profile.
+6. **Neural Identity Linking**:
    - All extracted intelligence is fed into `graph_engine.py`. 
    - The engine plots the target, the platforms, and linked websites as nodes, applying Degree Centrality to determine primary hubs.
-6. **Rendering Evidence Map**:
+7. **Rendering Evidence Map**:
    - `visualizer.py` ingests the node data from the Graph Engine and plots a visual `Network_Map.png` file to a temporary system path.
-7. **Change Tracking & Diffs (URL Mode)**:
-   - If the target is a direct URL, `main.py` commands `scraper.track_changes()`.
-   - `difflib` mathematically compares the newly captured HTML DOM against previous forensic snapshots from the `evidence/` folder. It outputs a `diff_[TIMESTAMP].txt` log exactly documenting any text the suspect deleted or modified.
 8. **Forensic Report Generation (`exporter.py`)**:
-   - `main.py` hands all data (Metadata, Graph Data, Archival Links, and Tracking Diffs) to `exporter.py`.
+   - `main.py` hands all data (Metadata, Graph Data, Archival Links) to `exporter.py`.
    - `exporter.py` formats the data using `fpdf`, excluding extraneous arrays, and structuring the report.
    - It ingests the temporary `Network_Map.png`, calculates its hash, embeds the map onto Page 19, creates the standalone `Network_Map_Hash_[TIMESTAMP].md5` file in `/evidence`, and instantly deletes the `.png`.
    - It calculates an internal cryptographic MD5 signature of the intelligence data and prints it onto the PDF's Chain of Custody page.
-8. **Final PDF Hash & Application End**:
+9. **Digital Integrity Seal & Application End**:
    - `exporter.py` finalizes and outputs the `Forensic_Report_[TIMESTAMP].pdf` to the `evidence/` folder.
-   - Immediately after generation, it mathematically hashes the final `.pdf` binary file and creates the second standalone file: `Forensic_Report_[TIMESTAMP].md5`.
+   - Immediately after generation, it mathematically hashes the final `.pdf` binary file and creates the final standalone file: `Forensic_Report_[TIMESTAMP].md5`. This acts as the final **Digital Integrity Seal**.
    - `main.py` finishes the Synthesis progress bar at 100% (ETA 0s), cleanly shuts down the Selenium WebDriver, prints "OSINT Investigation concluded", and the container cleanly exits back to the `.bat` prompt.
